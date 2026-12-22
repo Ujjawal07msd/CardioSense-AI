@@ -15,6 +15,86 @@ Based on the UCI Heart Disease Dataset, evaluating multiple classification model
 
 ---
 
+## 🏗️ System Architecture
+
+```mermaid
+flowchart TD
+    subgraph Offline["1. Offline Training Pipeline"]
+        D["heart.csv (UCI Dataset: 13 features + target)"]
+        T["train_model.py (80/20 Stratified Split)"]
+        M1["Random Forest"]
+        M2["Gradient Boosting"]
+        M3["Logistic Regression"]
+        SEL["Select Best Model by Test Accuracy"]
+        PKL["heart_model.pkl (Model + Metadata)"]
+
+        D --> T
+        T --> M1 & M2 & M3
+        M1 & M2 & M3 --> SEL
+        SEL --> PKL
+    end
+
+    subgraph Clients["2. User / Client Layer"]
+        WEB["Web Dashboard (Browser / templates/index.html)"]
+        API["REST API Clients / Swagger UI (/docs, /redoc)"]
+        CSV["CSV File Upload (Batch Records)"]
+    end
+
+    subgraph Backend["3. FastAPI Server (app.py on Uvicorn / Render)"]
+        LOAD["load_or_train_model()"]
+        GET_HOME["GET / (Jinja2 Render)"]
+        POST_PRED["POST /predict (Pydantic v2 Validation)"]
+        POST_BATCH["POST /predict_batch (CSV Validation)"]
+        INF["ML Inference (predict & predict_proba)"]
+        RULES["Risk Factor Flags & Recommendations"]
+    end
+
+    subgraph Output["4. Responses"]
+        UI["Interactive Dashboard + Risk Score Bar"]
+        JSON["JSON Response (PredictionResponse)"]
+        DL["Download: heart_disease_predictions.csv"]
+    end
+
+    PKL --> LOAD
+    LOAD -. "auto-trains if missing" .-> T
+    LOAD --> INF
+
+    WEB --> GET_HOME --> UI
+    WEB -- "fetch /predict" --> POST_PRED
+    API --> POST_PRED
+    CSV --> POST_BATCH
+
+    POST_PRED --> INF --> RULES --> JSON
+    JSON --> UI
+    POST_BATCH --> INF --> DL
+```
+
+### How It Works (Step-by-Step)
+1. **Model Training (`train_model.py`)**: Reads `heart.csv`, splits data into 80% train / 20% test (stratified), trains Random Forest, Gradient Boosting, and Logistic Regression, and saves the highest-accuracy model along with feature names and accuracy into `heart_model.pkl`.
+2. **Server Startup (`app.py`)**: Loads `heart_model.pkl` via `joblib` (automatically runs `train_model.py` if the file is missing). Deployed on Render using the `Procfile` (`uvicorn app:app`).
+3. **Single Prediction (`POST /predict`)**: Accepts 13 clinical biomarkers, validates ranges with Pydantic v2 (`PatientInput`), runs `predict()` and `predict_proba()`, appends rule-based risk flags and lifestyle recommendations, and returns a structured JSON response.
+4. **Batch Prediction (`POST /predict_batch`)**: Accepts an uploaded `.csv` containing the 13 required columns, predicts risk for every row, and streams back `heart_disease_predictions.csv`.
+
+---
+
+## 📁 Project Structure
+
+```text
+CardioSense_AI/
+├── app.py                  # FastAPI server, Pydantic schemas, and inference routes
+├── train_model.py          # Model training, evaluation, and pickle export script
+├── heart.csv               # UCI Heart Disease dataset (13 features + target)
+├── heart_model.pkl         # Serialized best ML model and metadata
+├── templates/
+│   └── index.html          # Interactive web dashboard (calls /predict & /predict_batch)
+├── test_app.py             # Unit tests using FastAPI TestClient
+├── requirements.txt        # Python dependencies
+├── Procfile                # Render deployment start command
+└── run.bat                 # One-click Windows launcher
+```
+
+---
+
 ## 🌟 Key Features
 
 1. **Machine Learning Model Engine (`train_model.py`)**:
